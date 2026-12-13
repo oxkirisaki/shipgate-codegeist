@@ -6,6 +6,22 @@ ShipGate helps engineering teams **build with context and ship with confidence**
 
 ---
 
+## Live Screenshots (Verified on Atlassian Cloud)
+
+### 1. ShipGate Release Command Center (`jira:globalPage`)
+![ShipGate Release Command Center](./docs/01-command-center.png)
+
+### 2. ShipGate Readiness Issue Panel (`jira:issuePanel`)
+![ShipGate Issue Panel](./docs/02-issue-panel.png)
+
+### 3. Auto-Published Confluence Release Brief (`POST /wiki/api/v2/pages`)
+![Confluence Release Brief](./docs/03-confluence-brief.png)
+
+### 4. ShipGate Sentinel Rovo Agent (`rovo:agent` + `rovo:mcp`)
+![ShipGate Sentinel Rovo Agent](./docs/04-rovo-sentinel.png)
+
+---
+
 ## Core Capabilities
 
 1. **ShipGate Release Command Center (`jira:globalPage`)**
