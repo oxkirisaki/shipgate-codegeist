@@ -6,26 +6,32 @@ import {
   saveWaiver,
 } from './services/atlassianClient';
 
+async function resolveProjectKey(inputKey) {
+  const cleaned = String(inputKey || '').trim().toUpperCase();
+  if (cleaned) return cleaned;
+  const projects = await fetchJiraProjects();
+  if (projects.length === 0) return '';
+  return projects[0].key;
+}
+
 /**
  * Rovo Action & Atlassian MCP Tool 1: scan-project-readiness
  */
 export async function scanProjectReadinessAction(payload) {
-  let projectKey = String(payload?.projectKey || '').trim().toUpperCase();
-  const maxIssues = Number(payload?.maxIssues) || 25;
-
+  const projectKey = await resolveProjectKey(payload?.projectKey);
   if (!projectKey) {
-    const projects = await fetchJiraProjects();
-    if (projects.length === 0) {
-      return { ok: false, error: 'No Jira projects available on this site.' };
-    }
-    projectKey = projects[0].key;
+    return { ok: false, error: 'No Jira projects available on this site.' };
   }
+  const maxIssues = Number(payload?.maxIssues) || 25;
+  const releaseFilter = String(payload?.releaseFilter || 'ALL').trim() || 'ALL';
 
-  const report = await auditProjectReadiness(projectKey, maxIssues);
+  const report = await auditProjectReadiness(projectKey, maxIssues, releaseFilter);
   return {
     ok: true,
     projectKey: report.projectKey,
     projectName: report.projectName,
+    releaseFilter: report.releaseFilter,
+    availableReleases: report.availableReleases,
     gateVerdict: report.gateVerdict,
     verdictReason: report.verdictReason,
     averageScore: report.averageScore,
@@ -34,13 +40,17 @@ export async function scanProjectReadinessAction(payload) {
     holdCount: report.holdCount,
     noGoCount: report.noGoCount,
     blockedCount: report.blockedCount,
+    driftCount: report.driftCount,
     specCoveragePct: report.specCoveragePct,
+    pathToGo: report.pathToGo,
+    driftAlerts: report.driftAlerts.slice(0, 10),
     topRisks: report.issues.slice(0, 8).map((i) => ({
       key: i.key,
       summary: i.summary,
       score: i.score,
       gateStatus: i.gateStatus,
       assignee: i.assignee,
+      fixVersions: i.fixVersions,
       riskFlags: i.riskFlags,
     })),
   };
@@ -52,7 +62,7 @@ export async function scanProjectReadinessAction(payload) {
 export async function auditIssueContextAction(payload) {
   const issueKey = String(payload?.issueKey || '').trim().toUpperCase();
   if (!issueKey) {
-    return { ok: false, error: 'issueKey is required (e.g. ENG-12).' };
+    return { ok: false, error: 'issueKey is required (e.g. PAY-1).' };
   }
   const audit = await auditSingleIssue(issueKey);
   return {
@@ -65,13 +75,9 @@ export async function auditIssueContextAction(payload) {
  * Rovo Action & Atlassian MCP Tool 3: find-spec-gaps
  */
 export async function findSpecGapsAction(payload) {
-  let projectKey = String(payload?.projectKey || '').trim().toUpperCase();
+  const projectKey = await resolveProjectKey(payload?.projectKey);
   if (!projectKey) {
-    const projects = await fetchJiraProjects();
-    if (projects.length === 0) {
-      return { ok: false, error: 'No Jira projects available on this site.' };
-    }
-    projectKey = projects[0].key;
+    return { ok: false, error: 'No Jira projects available on this site.' };
   }
 
   const report = await auditProjectReadiness(projectKey, 30);
@@ -95,16 +101,39 @@ export async function findSpecGapsAction(payload) {
 }
 
 /**
- * Rovo Action & Atlassian MCP Tool 4: publish-release-brief
+ * Rovo Action & Atlassian MCP Tool 4: detect-spec-drift
+ * Inspects actual Confluence storage bodies & timestamps vs Jira tickets to flag real drift.
+ */
+export async function detectSpecDriftAction(payload) {
+  const projectKey = await resolveProjectKey(payload?.projectKey);
+  if (!projectKey) {
+    return { ok: false, error: 'No Jira projects available on this site.' };
+  }
+  const releaseFilter = String(payload?.releaseFilter || 'ALL').trim() || 'ALL';
+  const report = await auditProjectReadiness(projectKey, 30, releaseFilter);
+
+  return {
+    ok: true,
+    projectKey: report.projectKey,
+    projectName: report.projectName,
+    releaseFilter: report.releaseFilter,
+    gateVerdict: report.gateVerdict,
+    averageScore: report.averageScore,
+    confluencePagesInspected: report.confluencePagesCount,
+    specCoveragePct: report.specCoveragePct,
+    driftCount: report.driftCount,
+    driftAlerts: report.driftAlerts,
+    pathToGo: report.pathToGo,
+  };
+}
+
+/**
+ * Rovo Action & Atlassian MCP Tool 5: publish-release-brief
  */
 export async function publishReleaseBriefAction(payload) {
-  let projectKey = String(payload?.projectKey || '').trim().toUpperCase();
+  const projectKey = await resolveProjectKey(payload?.projectKey);
   if (!projectKey) {
-    const projects = await fetchJiraProjects();
-    if (projects.length === 0) {
-      return { ok: false, error: 'No Jira projects available on this site.' };
-    }
-    projectKey = projects[0].key;
+    return { ok: false, error: 'No Jira projects available on this site.' };
   }
 
   const result = await publishConfluenceReleaseBrief({
@@ -115,13 +144,13 @@ export async function publishReleaseBriefAction(payload) {
 
   return {
     ok: true,
-    message: `Published Confluence Release Brief "${result.title}" (Verdict: ${result.gateVerdict}, Confidence: ${result.averageScore}/100).`,
+    message: `Published Confluence Release Brief "${result.title}" (Verdict: ${result.gateVerdict}, Confidence: ${result.averageScore}/100, Spec Drift Alerts: ${result.driftCount}).`,
     ...result,
   };
 }
 
 /**
- * Rovo Action & Atlassian MCP Tool 5: record-gate-override
+ * Rovo Action & Atlassian MCP Tool 6: record-gate-override
  */
 export async function recordGateOverrideAction(payload) {
   const issueKey = String(payload?.issueKey || '').trim().toUpperCase();

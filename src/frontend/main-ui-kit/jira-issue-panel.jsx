@@ -39,6 +39,11 @@ function gateAppearance(status) {
   return 'removed';
 }
 
+function flagColor(flag) {
+  if (flag === 'BLOCKED' || flag === 'SPEC_DRIFT' || flag === 'MANUAL_HOLD') return 'red';
+  return 'yellow';
+}
+
 const IssuePanelApp = () => {
   const [loading, setLoading] = useState(true);
   const [audit, setAudit] = useState(null);
@@ -71,7 +76,7 @@ const IssuePanelApp = () => {
     setError(null);
     try {
       const res = await invoke('postChecklistComment');
-      setNotice(`Posted ShipGate checklist comment to ${res.issueKey} (Score ${res.score}/100).`);
+      setNotice(`Posted ShipGate v3 checklist comment to ${res.issueKey} (Score ${res.score}/100).`);
     } catch (err) {
       setError(err?.message || 'Failed to post readiness comment.');
     } finally {
@@ -103,7 +108,7 @@ const IssuePanelApp = () => {
       <Box xcss={panelStyles}>
         <Inline space="space.100" alignBlock="center">
           <Spinner size="small" />
-          <Text>Evaluating ShipGate readiness context...</Text>
+          <Text>Evaluating ShipGate context &amp; Confluence spec drift...</Text>
         </Inline>
       </Box>
     );
@@ -137,9 +142,36 @@ const IssuePanelApp = () => {
         {audit.riskFlags.length > 0 && (
           <TagGroup>
             {audit.riskFlags.map((flag) => (
-              <Tag key={flag} text={flag} color={flag === 'BLOCKED' ? 'red' : 'yellow'} />
+              <Tag key={flag} text={flag} color={flagColor(flag)} />
             ))}
           </TagGroup>
+        )}
+
+        {audit.driftFindings?.length > 0 && (
+          <SectionMessage
+            title={`Confluence Spec Drift Detected (${audit.driftFindings.length})`}
+            appearance="warning"
+          >
+            <Stack space="space.050">
+              {audit.driftFindings.map((d, idx) => (
+                <Text key={`${d.type}-${idx}`}>
+                  <Strong>{`[${d.severity}] `}</Strong>
+                  {d.detail}
+                </Text>
+              ))}
+            </Stack>
+          </SectionMessage>
+        )}
+
+        {audit.specLinks?.length > 0 && (
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            <Strong>Linked Specs:</Strong>
+            <TagGroup>
+              {audit.specLinks.slice(0, 3).map((s, idx) => (
+                <Tag key={`${s.title}-${idx}`} text={s.title} color="blue" />
+              ))}
+            </TagGroup>
+          </Inline>
         )}
 
         {audit.waiver && (

@@ -6,6 +6,13 @@ modules:
         function: global-page-resolver
       render: native
       title: ShipGate Release Center
+  jira:projectPage:
+    - key: shipgate-project-gate
+      resource: main-ui-kit/entry
+      resolver:
+        function: global-page-resolver
+      render: native
+      title: ShipGate Release Gate
   jira:issuePanel:
     - key: shipgate-issue-readiness
       resource: main-ui-kit/entry-2
@@ -14,18 +21,31 @@ modules:
       render: native
       title: ShipGate Readiness
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  macro:
+    - key: shipgate-live-macro
+      resource: main-ui-kit/entry-3
+      resolver:
+        function: macro-resolver
+      render: native
+      title: ShipGate Live Gate
+      description: Live Jira release readiness score, spec drift alerts, and Path to GO.
   action:
     - key: scan-project-readiness
       name: Scan Project Release Readiness
       function: rovo-scan-project
       actionVerb: GET
-      description: Audits Jira project issues for confidence score, blockers, and GO/HOLD/NO-GO verdict.
+      description: Audits Jira project issues for confidence score, drift, Path to GO, and verdict.
       inputs:
         projectKey:
           title: Jira Project Key
           type: string
           required: true
-          description: The Jira project key to audit (for example, ENG, SCRUM, or DEMO).
+          description: The Jira project key to audit (for example, PAY, ENG, or CLSD).
+        releaseFilter:
+          title: Release Version Filter
+          type: string
+          required: false
+          description: Optional Jira fixVersion name to scope the audit (default ALL).
         maxIssues:
           title: Max Issues
           type: integer
@@ -35,13 +55,13 @@ modules:
       name: Audit Jira Issue Context
       function: rovo-audit-issue
       actionVerb: GET
-      description: Audits a single Jira issue for acceptance criteria, linked Confluence specs, and blockers.
+      description: Audits a single Jira issue for acceptance criteria, Confluence drift, and blockers.
       inputs:
         issueKey:
           title: Jira Issue Key
           type: string
           required: true
-          description: The Jira issue key to audit (for example, ENG-12).
+          description: The Jira issue key to audit (for example, PAY-12).
     - key: find-spec-gaps
       name: Find Jira-Confluence Spec Gaps
       function: rovo-find-spec-gaps
@@ -53,6 +73,22 @@ modules:
           type: string
           required: true
           description: The Jira project key to cross-check against Confluence documentation.
+    - key: detect-spec-drift
+      name: Detect Confluence Spec Drift
+      function: rovo-detect-drift
+      actionVerb: GET
+      description: Inspects Confluence spec bodies and timestamps to flag Jira-Confluence drift.
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: The Jira project key to inspect for stale specs, missing rollbacks, or open tasks.
+        releaseFilter:
+          title: Release Version Filter
+          type: string
+          required: false
+          description: Optional Jira fixVersion name to scope drift detection (default ALL).
     - key: publish-release-brief
       name: Publish Confluence Release Brief
       function: rovo-publish-brief
@@ -73,7 +109,7 @@ modules:
           title: Release Name
           type: string
           required: false
-          description: Optional release title (for example, Release v2.4).
+          description: Optional release title (for example, ShipPay Release v2.4).
     - key: record-gate-override
       name: Record Release Gate Sign-Off
       function: rovo-record-override
@@ -98,22 +134,23 @@ modules:
   rovo:agent:
     - key: shipgate-rovo-agent
       name: ShipGate Sentinel
-      description: Audits Jira release readiness, flags Confluence spec gaps, and publishes briefs.
+      description: Audits Jira readiness, detects Confluence spec drift, and publishes release briefs.
       prompt: >
         You are ShipGate Sentinel, an engineering release-readiness guardian for Atlassian Jira and Confluence.
         Your mission is to help software teams "build with context and ship with confidence."
         Always ground your answers in live data returned by your ShipGate actions—never invent issue keys, scores, or Confluence links.
-        When asked whether a project or release is ready to ship, call scan-project-readiness and find-spec-gaps first, then present a crisp GO / HOLD / NO-GO summary highlighting exact blockers and missing specs.
-        When asked to inspect a specific ticket, call audit-issue-context and list exact missing checks.
+        When asked whether a project or release is ready to ship, call scan-project-readiness and detect-spec-drift first, then present a crisp GO / HOLD / NO-GO verdict, exact Jira-Confluence drift alerts, blockers, and the simulated Path to GO remediation steps.
+        When asked to inspect a specific ticket, call audit-issue-context and list exact missing checks or drift findings.
         Before publishing a Confluence release brief or recording a gate waiver, clearly confirm the projectKey/issueKey and summarize the outcome with direct links.
       conversationStarters:
-        - Audit release readiness for our active Jira project
-        - Find Jira issues missing Confluence specs or runbooks
+        - Audit release readiness and Path to GO for our Jira project
+        - Detect Confluence spec drift and missing rollback guardrails
         - Publish a Release Readiness Brief to Confluence
       actions:
         - scan-project-readiness
         - audit-issue-context
         - find-spec-gaps
+        - detect-spec-drift
         - publish-release-brief
         - record-gate-override
   rovo:mcp:
@@ -123,6 +160,7 @@ modules:
         - scan-project-readiness
         - audit-issue-context
         - find-spec-gaps
+        - detect-spec-drift
         - publish-release-brief
         - record-gate-override
   function:
@@ -130,12 +168,16 @@ modules:
       handler: jira-global-page.handler
     - key: issue-panel-resolver
       handler: jira-issue-panel.handler
+    - key: macro-resolver
+      handler: confluence-macro.handler
     - key: rovo-scan-project
       handler: rovo-actions.scanProjectReadinessAction
     - key: rovo-audit-issue
       handler: rovo-actions.auditIssueContextAction
     - key: rovo-find-spec-gaps
       handler: rovo-actions.findSpecGapsAction
+    - key: rovo-detect-drift
+      handler: rovo-actions.detectSpecDriftAction
     - key: rovo-publish-brief
       handler: rovo-actions.publishReleaseBriefAction
     - key: rovo-record-override
@@ -146,6 +188,7 @@ resources:
     entry:
       entry: jira-global-page.jsx
       entry-2: jira-issue-panel.jsx
+      entry-3: confluence-macro.jsx
 permissions:
   scopes:
     - read:jira-work
@@ -163,11 +206,11 @@ app:
   id: ari:cloud:ecosystem::app/af75162c-2df6-4a22-8343-b445fd4d13b3
   rovo:
     tag: shipgate
-    description: Release readiness audits, Jira-Confluence spec checks, and MCP release gates.
+    description: Release readiness audits, Confluence spec drift detection, and MCP gates.
     keywords:
       - release
       - readiness
-      - context
+      - drift
       - jira
       - confluence
       - mcp

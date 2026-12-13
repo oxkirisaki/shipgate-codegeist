@@ -8,10 +8,6 @@ import {
 
 const WAIVER_INDEX_KEY = 'shipgate:waiver:index';
 
-/**
- * Helper to call Jira REST API using asUser() first, gracefully falling back to asApp()
- * for headless Rovo / MCP invocations where user context may not be attached.
- */
 async function requestJiraApi(apiRoute, options = {}) {
   try {
     const res = await api.asUser().requestJira(apiRoute, options);
@@ -106,18 +102,28 @@ export async function fetchConfluenceSpaces() {
   }));
 }
 
-export async function fetchRecentConfluencePages(limit = 50) {
-  const res = await requestConfluenceApi(route`/wiki/api/v2/pages?limit=${limit}&sort=-modified-date`);
+/**
+ * Fetches recent Confluence pages WITH actual storage body + version timestamp
+ * so ShipGate can run real content & stale-timestamp Spec Drift analysis.
+ */
+export async function fetchRecentConfluencePages(limit = 40) {
+  const res = await requestConfluenceApi(
+    route`/wiki/api/v2/pages?limit=${limit}&body-format=storage&sort=-modified-date`
+  );
   if (!res.ok) {
     return [];
   }
   const data = await res.json();
-  return (data.results || []).map((p) => ({
-    id: String(p.id),
-    title: p.title || 'Untitled Page',
-    spaceId: String(p.spaceId || ''),
-    url: p?._links?.webui ? `/wiki${p._links.webui}` : '',
-  }));
+  return (data.results || [])
+    .filter((p) => !String(p.title || '').startsWith('ShipGate Release Brief'))
+    .map((p) => ({
+      id: String(p.id),
+      title: p.title || 'Untitled Page',
+      spaceId: String(p.spaceId || ''),
+      url: p?._links?.webui ? `/wiki${p._links.webui}` : '',
+      updatedAt: p?.version?.createdAt || p?.createdAt || null,
+      bodyStorage: p?.body?.storage?.value || '',
+    }));
 }
 
 export async function fetchIssueRemoteLinks(issueKey) {
@@ -132,28 +138,57 @@ export async function fetchIssueRemoteLinks(issueKey) {
 }
 
 /**
- * Matches Confluence pages whose title references an issue key or shares significant keywords.
+ * Matches Confluence pages by:
+ * 1) Explicit Jira remoteLink pointing to the page ID / URL
+ * 2) Direct Jira issue key mention in Confluence title OR storage body
+ * 3) Strong keyword overlap (>= 2 domain terms) with page title
  */
-function matchConfluencePagesForIssue(issue, pages = []) {
-  const key = String(issue?.key || '').toLowerCase();
+function matchConfluencePagesForIssue(issue, remoteLinks = [], pages = []) {
+  const keyLower = String(issue?.key || '').toLowerCase();
+  const remoteUrls = (remoteLinks || []).map((rl) => String(rl?.object?.url || '').toLowerCase());
   const summaryWords = String(issue?.fields?.summary || '')
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 4 && !['with', 'from', 'that', 'this', 'into', 'when', 'need', 'have'].includes(w));
+    .filter((w) => w.length >= 4 && !['with', 'from', 'that', 'this', 'into', 'when', 'need', 'have', 'should'].includes(w));
 
-  return pages.filter((p) => {
-    const titleLower = String(p.title || '').toLowerCase();
-    if (key && titleLower.includes(key)) return true;
-    const overlap = summaryWords.filter((w) => titleLower.includes(w));
-    return overlap.length >= 2;
-  });
+  return pages
+    .filter((p) => {
+      const pid = String(p.id || '').toLowerCase();
+      const titleLower = String(p.title || '').toLowerCase();
+      const bodyLower = String(p.bodyStorage || '').toLowerCase();
+
+      if (pid && remoteUrls.some((u) => u.includes(`/pages/${pid}`) || u.includes(`pageid=${pid}`))) {
+        return true;
+      }
+      if (keyLower && (titleLower.includes(keyLower) || bodyLower.includes(keyLower))) {
+        return true;
+      }
+      const overlap = summaryWords.filter((w) => titleLower.includes(w));
+      return overlap.length >= 2;
+    })
+    .map((p) => ({ ...p, source: 'Confluence Spec (Body Inspected)' }));
 }
 
+const AUDIT_FIELDS = [
+  'summary',
+  'description',
+  'status',
+  'priority',
+  'issuetype',
+  'assignee',
+  'labels',
+  'fixVersions',
+  'subtasks',
+  'issuelinks',
+  'duedate',
+  'updated',
+  'project',
+];
+
 export async function auditSingleIssue(issueKey) {
-  const res = await requestJiraApi(
-    route`/rest/api/3/issue/${issueKey}?fields=summary,description,status,priority,issuetype,assignee,labels,subtasks,issuelinks,duedate,updated,project`
-  );
+  const fieldsQuery = AUDIT_FIELDS.join(',');
+  const res = await requestJiraApi(route`/rest/api/3/issue/${issueKey}?fields=${fieldsQuery}`);
   if (!res.ok) {
     throw new Error(`Could not load Jira issue ${issueKey} (HTTP ${res.status})`);
   }
@@ -163,35 +198,21 @@ export async function auditSingleIssue(issueKey) {
     fetchRecentConfluencePages(40),
     getWaiver(issueKey),
   ]);
-  const matchedPages = matchConfluencePagesForIssue(issue, pages);
+  const matchedPages = matchConfluencePagesForIssue(issue, remoteLinks, pages);
   return evaluateIssueReadiness(issue, remoteLinks, matchedPages, waiver);
 }
 
-export async function auditProjectReadiness(projectKey, maxIssues = 25) {
-  const safeLimit = Math.min(Math.max(Number(maxIssues) || 25, 1), 50);
+export async function auditProjectReadiness(projectKey, maxIssues = 30, releaseFilter = 'ALL') {
+  const safeLimit = Math.min(Math.max(Number(maxIssues) || 30, 1), 50);
   const jql = `project = "${projectKey}" ORDER BY updated DESC`;
 
-  // Use Jira Cloud v3 /search/jql endpoint (modern replacement for deprecated /search)
   const res = await requestJiraApi(route`/rest/api/3/search/jql`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
       jql,
       maxResults: safeLimit,
-      fields: [
-        'summary',
-        'description',
-        'status',
-        'priority',
-        'issuetype',
-        'assignee',
-        'labels',
-        'subtasks',
-        'issuelinks',
-        'duedate',
-        'updated',
-        'project',
-      ],
+      fields: AUDIT_FIELDS,
     }),
   });
 
@@ -203,7 +224,7 @@ export async function auditProjectReadiness(projectKey, maxIssues = 25) {
   const data = await res.json();
   const issues = data.issues || [];
   const projectName = issues[0]?.fields?.project?.name || projectKey;
-  const pages = await fetchRecentConfluencePages(50);
+  const pages = await fetchRecentConfluencePages(40);
 
   const audits = await Promise.all(
     issues.map(async (issue) => {
@@ -211,18 +232,19 @@ export async function auditProjectReadiness(projectKey, maxIssues = 25) {
         fetchIssueRemoteLinks(issue.key),
         getWaiver(issue.key),
       ]);
-      const matchedPages = matchConfluencePagesForIssue(issue, pages);
+      const matchedPages = matchConfluencePagesForIssue(issue, remoteLinks, pages);
       return evaluateIssueReadiness(issue, remoteLinks, matchedPages, waiver);
     })
   );
 
-  return aggregateProjectReadiness(projectKey, projectName, audits, pages.length);
+  return aggregateProjectReadiness(projectKey, projectName, audits, pages.length, releaseFilter);
 }
 
 export async function postReadinessCommentToIssue(issueKey, audit) {
   const lines = [
-    `ShipGate Readiness Audit — Score: ${audit.score}/100 (${audit.gateStatus})`,
+    `ShipGate v3 Readiness Audit — Score: ${audit.score}/100 (${audit.gateStatus})`,
     ...audit.checks.map((c) => `${c.passed ? '[PASS]' : '[GAP]'} ${c.label} (${c.score}/${c.max}): ${c.detail}`),
+    ...(audit.driftFindings || []).map((d) => `[DRIFT:${d.severity}] ${d.detail}`),
   ];
 
   const adfBody = {
@@ -257,8 +279,8 @@ export async function postReadinessCommentToIssue(issueKey, audit) {
   return await res.json();
 }
 
-export async function publishConfluenceReleaseBrief({ projectKey, spaceId, releaseName }) {
-  const report = await auditProjectReadiness(projectKey, 30);
+export async function publishConfluenceReleaseBrief({ projectKey, spaceId, releaseName, releaseFilter = 'ALL' }) {
+  const report = await auditProjectReadiness(projectKey, 35, releaseFilter);
   let targetSpaceId = spaceId;
   if (!targetSpaceId) {
     const spaces = await fetchConfluenceSpaces();
@@ -300,5 +322,6 @@ export async function publishConfluenceReleaseBrief({ projectKey, spaceId, relea
     webui: created?._links?.webui ? `/wiki${created._links.webui}` : '',
     gateVerdict: report.gateVerdict,
     averageScore: report.averageScore,
+    driftCount: report.driftCount,
   };
 }
