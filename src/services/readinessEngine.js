@@ -447,14 +447,24 @@ export function aggregateProjectReadiness(
     new Set(issueAudits.flatMap((i) => i.fixVersions || []))
   ).sort();
 
-  const scopedIssues =
-    releaseFilter && releaseFilter !== 'ALL'
-      ? issueAudits.filter((i) =>
-          releaseFilter === 'UNSCHEDULED'
-            ? (i.fixVersions || []).length === 0
-            : (i.fixVersions || []).includes(releaseFilter)
-        )
-      : issueAudits;
+  let resolvedReleaseFilter = releaseFilter || 'ALL';
+  let scopedIssues = issueAudits;
+  if (resolvedReleaseFilter && resolvedReleaseFilter !== 'ALL') {
+    if (resolvedReleaseFilter === 'UNSCHEDULED') {
+      scopedIssues = issueAudits.filter((i) => (i.fixVersions || []).length === 0);
+    } else {
+      const rfLower = resolvedReleaseFilter.toLowerCase();
+      const matchedVersion =
+        allVersions.find((v) => v.toLowerCase() === rfLower) ||
+        allVersions.find((v) => rfLower.includes(v.toLowerCase()) || v.toLowerCase().includes(rfLower));
+      if (matchedVersion) {
+        resolvedReleaseFilter = matchedVersion;
+        scopedIssues = issueAudits.filter((i) => (i.fixVersions || []).includes(matchedVersion));
+      } else {
+        scopedIssues = issueAudits.filter((i) => (i.fixVersions || []).includes(resolvedReleaseFilter));
+      }
+    }
+  }
 
   const totalIssues = scopedIssues.length;
   if (totalIssues === 0) {
