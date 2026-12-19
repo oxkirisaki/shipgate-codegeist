@@ -1,11 +1,57 @@
-# ShipGate v3 — Context-Aware Release Readiness Sentinel & Spec Drift Engine
+# ShipGate v3 — Context-Aware Release Readiness Sentinel & Atlassian MCP Server
+
+[![ShipGate CI](https://github.com/oxkirisaki/shipgate-codegeist/actions/workflows/ci.yml/badge.svg)](https://github.com/oxkirisaki/shipgate-codegeist/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](./LICENSE)
+[![Runs on Atlassian](https://img.shields.io/badge/Runs%20on%20Atlassian-Zero%20Egress-0052CC.svg)](./manifest.yml)
+[![Demo Video](https://img.shields.io/badge/Demo%20Video-YouTube-FF0000.svg)](https://youtu.be/lw9SZMc-_pI)
 
 > **Built for Codegeist 2026: *Build with context. Ship with confidence.***
-> Category: **Apps for Software Teams** · Bonus Tracks: **Best app with Atlassian MCP** & **Best Agents (Rovo)**
+> Category: **Apps for Software Teams** · Bonus Tracks: **Best app with Atlassian MCP** (`rovo:mcp` + [`SKILL.md`](./SKILL.md)) & **Best Agents (Rovo)**
 
-ShipGate is a 100% **Runs on Atlassian** Forge app that bridges Jira Software, Confluence, Rovo Agents, and Atlassian MCP to stop context-blind releases before they hit production.
+- **Devpost Submission:** https://devpost.com/software/shipgate-ugwh5p
+- **Demo Video (YouTube):** https://youtu.be/lw9SZMc-_pI
+- **Live Demo Site (Production Forge `v2.2.0`):** https://one-atlas-adfw.atlassian.net (Project `PAY` — *ShipPay Core v2.4.0*)
 
-Instead of relying on guesswork or external LLMs, ShipGate inspects **live Jira tickets + actual Confluence Storage HTML bodies and timestamps** inside Atlassian's own security boundary (zero external egress) to compute a deterministic **Release Confidence Score (0–100)**, flag real **Jira ↔ Confluence Spec Drift**, simulate a ranked **Path to GO**, and expose **6 deterministic tools** to both **Rovo Studio** and external AI coding agents via **Atlassian MCP**.
+ShipGate is a 100% **Runs on Atlassian** Forge app that bridges **Jira Software**, **Confluence**, **Rovo Agents**, and **Atlassian MCP** to stop context-blind releases before they hit production.
+
+Instead of relying on guesswork or external LLMs, ShipGate inspects **live Jira tickets + actual Confluence Storage HTML bodies and timestamps** inside Atlassian's own security boundary (zero external HTTP egress) to compute a deterministic **Release Confidence Score (0–100)**, flag real **Jira ↔ Confluence Spec Drift**, simulate a ranked **Path to GO**, and expose **6 deterministic tools** to both **Rovo Studio** and external AI coding agents via **Atlassian MCP**.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Atlassian["Runs on Atlassian Boundary (Zero External Egress)"]
+    Jira["Jira REST API v3<br/>(Issues, Links, JQL, Comments)"]
+    Conf["Confluence REST API v2<br/>(Storage HTML + Timestamps)"]
+    Engine["readinessEngine.js<br/>(Deterministic 6-Dim Scorer<br/>+ Spec Drift + Path to GO)"]
+    KVS["@forge/kvs<br/>(Immutable Overrides & Audit Log)"]
+    Jira --> Engine
+    Conf --> Engine
+    KVS <--> Engine
+    Engine --> UI["4 Native Forge UI Kit Surfaces<br/>Global Page · Project Sidebar<br/>Issue Panel · Confluence Macro"]
+    Engine --> Rovo["Rovo Agent<br/>ShipGate Sentinel"]
+    Engine --> MCP["Atlassian MCP Server<br/>6 Deterministic Tools"]
+  end
+  DevAgent["External AI Coding Agent<br/>(uses open-source SKILL.md)"] <-->|"rovo:mcp"| MCP
+```
+
+---
+
+## Live Screenshots
+
+### 1. ShipGate Release Center (Jira Global Page & Project Sidebar)
+![ShipGate Command Center](docs/01-command-center.png)
+
+### 2. Per-Issue Readiness, Spec Drift & 1-Click KVS Gate Override
+![ShipGate Issue Panel](docs/02-issue-panel.png)
+
+### 3. Automated Confluence Release Readiness Brief & Live Macro
+![ShipGate Confluence Brief](docs/03-confluence-brief.png)
+
+### 4. Rovo Agent (`ShipGate Sentinel`) & Atlassian MCP
+![ShipGate Rovo Sentinel](docs/04-rovo-sentinel.png)
 
 ---
 
@@ -13,9 +59,9 @@ Instead of relying on guesswork or external LLMs, ShipGate inspects **live Jira 
 
 ### 1. Real Jira ↔ Confluence Spec Drift Engine
 ShipGate fetches linked Confluence specs (`body-format=storage` + `version.createdAt`) and cross-checks them against Jira issues to detect 3 high-impact failure modes:
-- **`SPEC_DRIFT_STALE`** — A linked Confluence RFC/spec was modified *after* the Jira ticket was updated (critical when a Jira ticket is already marked Done).
-- **`MISSING_ROLLBACK`** — The Confluence spec mandates rollback, migration, canary, or security verification guardrails that are completely absent from the Jira ticket.
-- **`OPEN_SPEC_TASKS`** — The linked Confluence spec still contains unchecked `<ac:task-status>incomplete</ac:task-status>` action items.
+- **`SPEC_DRIFT_STALE`** — A linked Confluence RFC/spec was modified `>60s` *after* the Jira ticket was updated (`HIGH` when already marked Done, `MEDIUM` otherwise).
+- **`MISSING_ROLLBACK`** — The Confluence spec mandates rollback, migration, canary, feature flag, or security verification guardrails absent from the Jira ticket (`HIGH`).
+- **`OPEN_SPEC_TASKS`** — The linked Confluence spec still contains unchecked `<ac:task-status>incomplete</ac:task-status>` action items (`MEDIUM`).
 
 ### 2. Deterministic 6-Dimension Readiness Scoring (0–100)
 Every Jira issue is scored deterministically across:
@@ -27,24 +73,36 @@ Every Jira issue is scored deterministically across:
 6. **Release & Scope Metadata (10 pts)** — `fixVersions`, labels, and due-date hygiene.
 
 ### 3. Simulated "Path to GO" What-If Engine
-Computes the exact ranked remediation steps (`BLOCKER` → `SPEC_DRIFT` → `MISSING_SPEC` → `OWNER` → `AC`) with projected **`+X%` confidence impact** to guide teams from `NO-GO` / `HOLD` straight to `>= 80% GO`.
+Computes the top 5 ranked remediation steps (`BLOCKER` → `SPEC_DRIFT` → `MISSING_SPEC` → `OWNER` → `AC`) with projected **`+X%` confidence impact** to move releases from `NO-GO` / `HOLD` straight to `>= 80% GO`.
 
 ### 4. Four Native Atlassian Surfaces (100% Forge UI Kit)
-- **Jira Global Page (`ShipGate Release Center`)** — Cross-project command center with Release (`fixVersion`) scoping, KPI strip, Path-to-GO simulator, Spec Drift Alerts tab, Gate Distribution chart, and KVS sign-off audit log.
+- **Jira Global Page (`ShipGate Release Center`)** — Cross-project command center with fuzzy `fixVersion` scoping, KPI strip, Path-to-GO simulator, Spec Drift Alerts tab, Gate Distribution, and KVS sign-off audit log.
 - **Jira Project Sidebar (`ShipGate Release Gate`)** — Embedded directly inside every Jira project sidebar, auto-scoped to the active project.
 - **Jira Issue Panel (`ShipGate Readiness`)** — Per-ticket drift alerts, linked spec badges, 6-check breakdown, 1-click **Approve Gate / Place HOLD** (Forge KVS), and **Post Checklist Comment** (ADF).
 - **Confluence Live Macro (`ShipGate Live Gate`)** — Embeddable live Jira release readiness & Path-to-GO widget directly inside Confluence release hubs.
 
-### 5. Rovo Agent (`ShipGate Sentinel`) & Atlassian MCP (`ShipGate MCP`)
-Exposes **6 deterministic Forge actions** to both `rovo:agent` and `rovo:mcp` (documented in open-source [`SKILL.md`](./SKILL.md)):
-1. `scan-project-readiness` — Full project or `fixVersion` audit + Path to GO.
-2. `audit-issue-context` — Deep single-issue audit with drift details.
-3. `find-spec-gaps` — Finds context-blind Jira issues missing Confluence specs.
-4. `detect-spec-drift` — Inspects Confluence storage bodies & timestamps for drift.
-5. `publish-release-brief` — Auto-publishes a Confluence Release Readiness Brief with Drift Alerts & Path to GO.
-6. `record-gate-override` — Persists human-in-the-loop sign-offs (`APPROVED` / `WAIVED` / `HOLD`) in Forge KVS.
+### 5. Rovo Agent (`ShipGate Sentinel`) & Atlassian MCP (`shipgate-mcp-server`)
+Exposes **6 deterministic Forge actions** to both `rovo:agent` and `rovo:mcp` (full schemas, examples, and guardrails in open-source [`SKILL.md`](./SKILL.md)):
+
+| Tool Key | Verb | Purpose |
+| :--- | :---: | :--- |
+| `scan-project-readiness` | `GET` | Full project or `fixVersion` audit, verdict, top risks & Path to GO |
+| `audit-issue-context` | `GET` | Deep single-issue audit across all 6 dimensions + drift findings |
+| `find-spec-gaps` | `GET` | Lists context-blind Jira issues missing Confluence specs |
+| `detect-spec-drift` | `GET` | Inspects Confluence Storage HTML bodies & timestamps for drift |
+| `publish-release-brief` | `CREATE` | Publishes a formatted Confluence Release Readiness Brief |
+| `record-gate-override` | `UPDATE` | Persists human-in-the-loop sign-offs (`APPROVED` / `WAIVED` / `HOLD`) in Forge KVS |
 
 ---
+
+## Verification & Automated Tests
+
+ShipGate's deterministic scoring, Confluence drift analyzer, Path-to-GO simulator, fuzzy release scoping, and XSS-safe Confluence HTML generator are covered by Node 24 unit tests executed automatically in GitHub Actions CI:
+
+```bash
+npm test              # Runs tests/readinessEngine.test.mjs
+npm run test:coverage # Runs with Node 24 built-in coverage report
+```
 
 ## Architecture & Zero-Egress Security
 - **Runtime:** Forge `nodejs24.x` (`arm64`), **Runs on Atlassian** compliant (zero external HTTP egress, zero external API keys).
@@ -54,8 +112,12 @@ Exposes **6 deterministic Forge actions** to both `rovo:agent` and `rovo:mcp` (d
 ## Quick Install & Local Development
 ```bash
 npm install
+npm test
 forge lint
 forge deploy -e production
 forge install --site <your-site>.atlassian.net --product jira -e production
 forge install --site <your-site>.atlassian.net --product confluence -e production
 ```
+
+## License
+MIT License — see [`LICENSE`](./LICENSE).

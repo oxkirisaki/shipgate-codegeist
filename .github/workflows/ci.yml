@@ -1,0 +1,28 @@
+name: ShipGate CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run deterministic readiness engine tests with coverage
+        run: npm run test:coverage
+      - name: Validate manifest.yml structure
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const m = fs.readFileSync('manifest.yml', 'utf8');
+            for (const key of ['jira:globalPage:', 'jira:projectPage:', 'jira:issuePanel:', 'macro:', 'rovo:agent:', 'rovo:mcp:', 'nodejs24.x']) {
+              if (!m.includes(key)) throw new Error('Missing manifest key: ' + key);
+            }
+            console.log('manifest.yml structural checks passed');
+          "
