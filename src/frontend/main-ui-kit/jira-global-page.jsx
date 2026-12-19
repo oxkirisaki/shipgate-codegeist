@@ -364,7 +364,7 @@ const App = () => {
 
             <Inline space="space.200" alignBlock="end" shouldWrap>
               {!contextProjectKey && (
-                <Box xcss={xcss({ minWidth: '250px' })}>
+                <Box xcss={xcss({ minWidth: '240px', maxWidth: '340px' })}>
                   <Select
                     label="Target Jira Project"
                     options={projectOptions}
@@ -378,7 +378,7 @@ const App = () => {
                   />
                 </Box>
               )}
-              <Box xcss={xcss({ minWidth: '185px' })}>
+              <Box xcss={xcss({ minWidth: '185px', maxWidth: '240px' })}>
                 <Select
                   label="Release Scope"
                   options={releaseOptions}
@@ -390,7 +390,10 @@ const App = () => {
                   }}
                 />
               </Box>
-              <Box xcss={xcss({ minWidth: '220px' })}>
+            </Inline>
+
+            <Inline space="space.200" alignBlock="end" shouldWrap>
+              <Box xcss={xcss({ minWidth: '230px', maxWidth: '300px' })}>
                 <Select
                   label="Confluence Brief Space"
                   options={spaceOptions}
@@ -399,7 +402,7 @@ const App = () => {
                   placeholder="Auto-select first space"
                 />
               </Box>
-              <Box xcss={xcss({ minWidth: '200px' })}>
+              <Box xcss={xcss({ minWidth: '240px', maxWidth: '320px' })}>
                 <Textfield
                   name="releaseName"
                   placeholder="Brief title (e.g. ShipPay v2.4)"

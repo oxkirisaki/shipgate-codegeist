@@ -616,7 +616,7 @@ export function buildConfluenceReleaseBriefHtml(report, releaseName) {
     driftHtml +
     pathHtml +
     `<h3>Issue Readiness Matrix (Lowest Score First)</h3>` +
-    `<table><thead><tr><th>Key</th><th>Summary</th><th>Owner</th><th>Linked Spec</th><th>Readiness</th><th>Risk Flags</th></tr></thead>` +
+    `<table data-layout="wide"><colgroup><col style="width:90px"/><col style="width:260px"/><col style="width:130px"/><col style="width:170px"/><col style="width:130px"/><col style="width:150px"/></colgroup><thead><tr><th>Key</th><th>Summary</th><th>Owner</th><th>Linked Spec</th><th>Score</th><th>Flags</th></tr></thead>` +
     `<tbody>${rowsHtml}</tbody></table>` +
     `<p><em>Published automatically via ShipGate Forge v3 &amp; Atlassian MCP.</em></p>`
   );

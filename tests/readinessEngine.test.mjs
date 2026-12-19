@@ -175,6 +175,21 @@ describe('evaluateIssueReadiness', () => {
     assert.equal(audit.riskFlags.length, 0);
   });
 
+  test('handles brief unstructured description and High priority To Do item', () => {
+    const todo = makeIssue({
+      fields: {
+        status: { name: 'To Do', statusCategory: { key: 'new' } },
+        priority: { name: 'Highest' },
+        description: 'Basic summary covering payment webhook flow without criteria.',
+      },
+    });
+    const audit = evaluateIssueReadiness(todo);
+    assert.equal(audit.checks.find((c) => c.id === 'spec').score, 15);
+    assert.equal(audit.checks.find((c) => c.id === 'blockers').score, 10);
+    assert.equal(audit.checks.find((c) => c.id === 'progress').score, 3);
+    assert.ok(audit.riskFlags.includes('HIGH_PRIO_TODO'));
+  });
+
   test('forces NO-GO when active blocker exists', () => {
     const issue = makeIssue({
       fields: {
@@ -295,6 +310,8 @@ describe('buildConfluenceReleaseBriefHtml', () => {
     assert.ok(html.includes('&lt;script&gt;xss()&lt;/script&gt;'));
     assert.ok(!html.includes('<script>xss()</script>'));
     assert.ok(html.includes('ac:name="status"'));
+    assert.ok(html.includes('data-layout="wide"'));
+    assert.ok(html.includes('<th>Score</th>'));
     assert.ok(html.includes('Spec Drift Alerts'));
     assert.ok(html.includes('Simulated Path to GO'));
   });
