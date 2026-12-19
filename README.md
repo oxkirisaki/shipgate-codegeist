@@ -39,19 +39,22 @@ flowchart LR
 
 ---
 
-## Live Screenshots
+## Live Screenshots (`PAY` — *ShipPay Core v2.4.0*)
 
-### 1. ShipGate Release Center (Jira Global Page & Project Sidebar)
-![ShipGate Command Center](docs/01-command-center.png)
+### 1. ShipGate Release Gate (`PAY` Command Center & Simulated Path to GO)
+![ShipGate Release Gate — PAY](docs/01-command-center.png)
 
-### 2. Per-Issue Readiness, Spec Drift & 1-Click KVS Gate Override
-![ShipGate Issue Panel](docs/02-issue-panel.png)
+### 2. Per-Issue Readiness & Real Confluence Spec Drift (`PAY-3` / `RFC-209`)
+![ShipGate Issue Panel — PAY-3](docs/02-issue-panel.png)
 
-### 3. Automated Confluence Release Readiness Brief & Live Macro
-![ShipGate Confluence Brief](docs/03-confluence-brief.png)
+### 3. Confluence Live Release Hub Macro (`ShipGate Live Gate — ShipPay Core`)
+![ShipGate Live Macro — Confluence](docs/03-confluence-brief.png)
 
-### 4. Rovo Agent (`ShipGate Sentinel`) & Atlassian MCP
-![ShipGate Rovo Sentinel](docs/04-rovo-sentinel.png)
+### 4. Rovo Agent (`ShipGate Sentinel`) Auditing `PAY` Live Alongside Confluence
+![ShipGate Rovo Sentinel — PAY](docs/04-rovo-sentinel.png)
+
+### 5. Atlassian MCP (`rovo:mcp`) & Open-Source `SKILL.md` Architecture
+![ShipGate MCP 6-Tool Architecture](docs/05-mcp-architecture.png)
 
 ---
 
