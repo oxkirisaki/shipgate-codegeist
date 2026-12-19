@@ -10,7 +10,7 @@
 
 - **Devpost Submission:** https://devpost.com/software/shipgate-ugwh5p
 - **Demo Video (YouTube):** https://youtu.be/lw9SZMc-_pI
-- **Live Demo Site (Production Forge `v2.2.0`):** https://one-atlas-adfw.atlassian.net (Project `PAY` — *ShipPay Core v2.4.0*)
+- **Live Demo Site (Production Forge `v2.3.0`):** https://one-atlas-adfw.atlassian.net (Project `PAY` — *ShipPay Core v2.4.0*)
 
 ShipGate is a 100% **Runs on Atlassian** Forge app that bridges **Jira Software**, **Confluence**, **Rovo Agents**, and **Atlassian MCP** to stop context-blind releases before they hit production.
 
